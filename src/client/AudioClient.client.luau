@@ -40,7 +40,7 @@ local paused = false
 local skipRequested = false
 local mode = ""
 local audioMs = 0 -- script time spent on audio per frame
-local setTrackText: any = nil -- set when the panel exists
+local trackTitle, trackCredit = "", "" -- shown on the panel
 
 -- Both players return true if the track played, false if it could not start.
 local function playAsset(track: any): boolean
@@ -221,13 +221,10 @@ if Config.ShowPanel then
 		skipRequested = true
 	end)
 
-	setTrackText = function(newTitle, newCredit)
-		title.Text = newTitle
-		credit.Text = newCredit
-	end
-
 	local frames, since = 0, os.clock()
 	RunService.Heartbeat:Connect(function()
+		title.Text = trackTitle
+		credit.Text = trackCredit
 		frames += 1
 		local now = os.clock()
 		if now - since >= 0.5 then
@@ -251,9 +248,7 @@ while true do
 		if play then
 			skipRequested = false
 			mode = "Loading..."
-			if setTrackText then
-				setTrackText(track.Title, track.Credit)
-			end
+			trackTitle, trackCredit = track.Title, track.Credit
 			failures = if play(track) then 0 else failures + 1
 		else
 			warn(`[Audio] {track.Title} skipped: set its AssetId to play it in a published game`)
