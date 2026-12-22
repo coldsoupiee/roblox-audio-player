@@ -12,6 +12,7 @@ local SoundService = game:GetService("SoundService")
 local package = ReplicatedStorage:WaitForChild("AudioPlayer")
 local Config = require(package:WaitForChild("AudioConfig")) :: any
 local StreamPlayer = require(package:WaitForChild("StreamPlayer")) :: any
+local PlayerPanel = require(package:WaitForChild("PlayerPanel")) :: any
 local getChunk = package:WaitForChild("GetChunk") :: RemoteFunction
 
 -- Audio graph: source -> fader -> speakers
@@ -35,14 +36,22 @@ wire(fader, output)
 
 graph.Parent = SoundService
 
--- State
+-- State shared by the panel and the player that is running
 local paused = false
-local skipRequested = false
-local mode = ""
-local audioMs = 0 -- script time spent on audio per frame
-local trackTitle, trackCredit = "", "" -- shown on the panel
+local leaving = false -- Next or Prev was pressed
+local direction = 1 -- 1 = forward, -1 = back
+local seekTo: number? = nil
+local time, duration = 0, 0
+local status = ""
+local title, credit = "", ""
 
--- Both players return true if the track played, false if it could not start.
+local function requestSeek(seconds: number)
+	if duration > 0 then
+		seekTo = math.clamp(seconds, 0, duration - 0.05)
+		time = seekTo :: number -- so repeated presses add up
+	end
+end
+
 local function assetIds(track: any): { number }
 	return if type(track.AssetId) == "table" then track.AssetId else { track.AssetId }
 end
@@ -56,56 +65,100 @@ local function isUploaded(track: any): boolean
 	return true
 end
 
+-- Both players return true if the track played, false if it could not start.
 local function playAsset(track: any): boolean
 	-- All parts load at the start, so there is no loading pause between them.
 	local parts: { AudioPlayer } = {}
+	local starts: { number } = {}
+	local function cleanup()
+		for _, part in parts do
+			part:Destroy()
+		end
+	end
+
 	for i, id in assetIds(track) do
-		local player = Instance.new("AudioPlayer")
-		player.Asset = `rbxassetid://{id}`
-		player.Parent = graph
-		wire(player, fader)
-		parts[i] = player
+		local part = Instance.new("AudioPlayer")
+		part.Asset = `rbxassetid://{id}`
+		part.Parent = graph
+		wire(part, fader)
+		parts[i] = part
 	end
 
-	local ok = true
-	for i, player in parts do
+	local length = 0
+	for i, part in parts do
 		local deadline = os.clock() + 15
-		while not player.IsReady and os.clock() < deadline and not skipRequested do
+		while not part.IsReady and os.clock() < deadline and not leaving do
 			task.wait()
 		end
-		if skipRequested then
-			break
+		if leaving then
+			cleanup()
+			return true
 		end
-		if not player.IsReady then
+		if not part.IsReady then
 			warn(`[Audio] Asset {assetIds(track)[i]} did not load. Check the ID and its permissions.`)
-			ok = false
-			break
+			cleanup()
+			return false
 		end
+		starts[i] = length
+		length += part.TimeLength
+	end
+	duration = length
+	status = "Native asset"
 
-		mode = "Native asset"
-		local ended = false
-		player.Ended:Connect(function()
-			ended = true
-		end)
-		player:Play()
-		local playing = true
-		while not ended and not skipRequested do
-			if paused == playing then
-				playing = not paused
-				if playing then
-					player:Play()
-				else
-					player:Stop() -- keeps TimePosition
-				end
+	local current = 1
+	local ended = false
+	for i, part in parts do
+		part.Ended:Connect(function()
+			if i == current then
+				ended = true
 			end
-			task.wait()
-		end
+		end)
 	end
 
-	for _, player in parts do
-		player:Destroy()
+	local playing = false
+	local function switchTo(index: number, position: number)
+		if playing then
+			parts[current]:Stop()
+			playing = false
+		end
+		current = index
+		parts[current].TimePosition = position
+		ended = false
 	end
-	return ok
+	switchTo(1, 0)
+
+	while not leaving do
+		local target = seekTo
+		if target then
+			seekTo = nil
+			local index = #parts
+			while index > 1 and target < starts[index] do
+				index -= 1
+			end
+			switchTo(index, target - starts[index])
+		elseif ended then
+			playing = false
+			if current == #parts then
+				break
+			end
+			switchTo(current + 1, 0)
+		end
+
+		if playing == paused then
+			playing = not paused
+			if playing then
+				parts[current]:Play()
+			else
+				parts[current]:Stop() -- keeps TimePosition
+			end
+		end
+		if not target then
+			time = starts[current] + parts[current].TimePosition
+		end
+		task.wait()
+	end
+	cleanup()
+	return true
 end
 
 local function playStream(track: any): boolean
@@ -130,26 +183,35 @@ local function playStream(track: any): boolean
 
 	writer.Parent = graph
 	wire(writer, fader)
-	mode = "PCM stream (Studio)"
 
 	local stream = StreamPlayer.new(writer, meta, function(index: number): buffer?
+		if leaving then
+			return nil
+		end
 		local success, data = pcall(function()
 			return getChunk:InvokeServer(track.Stream, index)
 		end)
 		return if success then data else nil
 	end)
+	duration = stream:getDuration()
 
+	local audioMs = 0 -- script time spent on audio per frame
 	local connection = RunService.Heartbeat:Connect(function()
-		if paused then
-			return
+		if seekTo then
+			stream:seek(seekTo)
+			seekTo = nil
 		end
-		local start = os.clock()
-		stream:step()
-		audioMs += ((os.clock() - start) * 1000 - audioMs) * 0.05
+		if not paused then
+			local start = os.clock()
+			stream:step()
+			audioMs += ((os.clock() - start) * 1000 - audioMs) * 0.05
+		end
+		time = stream:getTime()
+		status = if stream.waiting and not paused then "Buffering" else string.format("Studio stream, %.2f ms", audioMs)
 	end)
 
 	local lastWritten, lastProgress = -1, os.clock()
-	while not stream.finished and not stream.failed and not skipRequested do
+	while not stream.finished and not stream.failed and not leaving do
 		if paused or stream.written ~= lastWritten then
 			lastWritten, lastProgress = stream.written, os.clock()
 		elseif os.clock() - lastProgress > 20 then
@@ -158,7 +220,6 @@ local function playStream(track: any): boolean
 		task.wait()
 	end
 	connection:Disconnect()
-	audioMs = 0
 	if stream.finished then
 		task.wait(0.3) -- let the engine play what is still in its buffer
 	end
@@ -169,119 +230,74 @@ local function playStream(track: any): boolean
 	return not stream.failed
 end
 
--- Panel
 if Config.ShowPanel then
-	local gui = Instance.new("ScreenGui")
-	gui.Name = "AudioPlayerPanel"
-	gui.ResetOnSpawn = false
-
-	local panel = Instance.new("Frame")
-	panel.AnchorPoint = Vector2.new(1, 0)
-	panel.Position = UDim2.new(1, -12, 0, 12)
-	panel.Size = UDim2.fromOffset(280, 0)
-	panel.AutomaticSize = Enum.AutomaticSize.Y
-	panel.BackgroundColor3 = Color3.fromRGB(24, 26, 30)
-	panel.BorderSizePixel = 0
-	panel.Parent = gui
-
-	local padding = Instance.new("UIPadding")
-	padding.PaddingTop = UDim.new(0, 12)
-	padding.PaddingBottom = UDim.new(0, 12)
-	padding.PaddingLeft = UDim.new(0, 12)
-	padding.PaddingRight = UDim.new(0, 12)
-	padding.Parent = panel
-
-	local list = Instance.new("UIListLayout")
-	list.Padding = UDim.new(0, 6)
-	list.SortOrder = Enum.SortOrder.LayoutOrder
-	list.Parent = panel
-
-	local function label(order: number, size: number, color: Color3, bold: boolean): TextLabel
-		local text = Instance.new("TextLabel")
-		text.LayoutOrder = order
-		text.Size = UDim2.fromScale(1, 0)
-		text.AutomaticSize = Enum.AutomaticSize.Y
-		text.BackgroundTransparency = 1
-		text.Font = if bold then Enum.Font.BuilderSansBold else Enum.Font.BuilderSans
-		text.TextSize = size
-		text.TextColor3 = color
-		text.TextWrapped = true
-		text.TextXAlignment = Enum.TextXAlignment.Left
-		text.Text = ""
-		text.Parent = panel
-		return text
-	end
-
-	local title = label(1, 20, Color3.new(1, 1, 1), true)
-	local credit = label(2, 15, Color3.fromRGB(190, 195, 205), false)
-	local stats = label(3, 15, Color3.fromRGB(190, 195, 205), false)
-
-	local row = Instance.new("Frame")
-	row.LayoutOrder = 4
-	row.Size = UDim2.new(1, 0, 0, 40)
-	row.BackgroundTransparency = 1
-	row.Parent = panel
-
-	local function button(text: string, x: number): TextButton
-		local b = Instance.new("TextButton")
-		b.Position = UDim2.new(x, if x > 0 then 4 else 0, 0, 0)
-		b.Size = UDim2.new(0.5, -4, 1, 0)
-		b.BackgroundColor3 = Color3.fromRGB(52, 57, 66)
-		b.BorderSizePixel = 0
-		b.Font = Enum.Font.BuilderSansBold
-		b.TextSize = 17
-		b.TextColor3 = Color3.new(1, 1, 1)
-		b.Text = text
-		b.Parent = row
-		return b
-	end
-
-	local pauseButton = button("Pause", 0)
-	pauseButton.Activated:Connect(function()
-		paused = not paused
-		pauseButton.Text = if paused then "Play" else "Pause"
-	end)
-	button("Next", 0.5).Activated:Connect(function()
-		skipRequested = true
-	end)
-
-	local frames, since = 0, os.clock()
+	local panel = PlayerPanel.new(Players.LocalPlayer:WaitForChild("PlayerGui"), Config.Volume, Config.SkipSeconds, {
+		togglePause = function()
+			paused = not paused
+		end,
+		seek = requestSeek,
+		skip = function(seconds: number)
+			requestSeek(time + seconds)
+		end,
+		previous = function()
+			if time > 3 then
+				requestSeek(0) -- like most players: the first press restarts the track
+			else
+				direction = -1
+				leaving = true
+			end
+		end,
+		next = function()
+			direction = 1
+			leaving = true
+		end,
+		setVolume = function(volume: number)
+			fader.Volume = volume
+		end,
+	})
 	RunService.Heartbeat:Connect(function()
-		title.Text = trackTitle
-		credit.Text = trackCredit
-		frames += 1
-		local now = os.clock()
-		if now - since >= 0.5 then
-			local fps = math.round(frames / (now - since))
-			stats.Text = string.format("%s\n%d FPS, audio script %.2f ms/frame", mode, fps, audioMs)
-			frames, since = 0, now
-		end
+		panel.update({
+			title = title,
+			credit = credit,
+			status = status,
+			time = time,
+			duration = duration,
+			paused = paused,
+		})
 	end)
-
-	gui.Parent = Players.LocalPlayer:WaitForChild("PlayerGui")
 end
 
 -- Playlist loop
+local tracks = Config.Tracks
+local index = 1
 local failures = 0
 while true do
-	for _, track in Config.Tracks do
-		local play = if isUploaded(track)
-			then playAsset
-			elseif track.Stream and RunService:IsStudio() then playStream
-			else nil
-		if play then
-			skipRequested = false
-			mode = "Loading..."
-			trackTitle, trackCredit = track.Title, track.Credit
-			failures = if play(track) then 0 else failures + 1
-		else
-			warn(`[Audio] {track.Title} skipped: set its AssetId to play it in a published game`)
-			failures += 1
+	local track = tracks[index]
+	local play = if isUploaded(track)
+		then playAsset
+		elseif track.Stream and RunService:IsStudio() then playStream
+		else nil
+
+	leaving = false
+	seekTo = nil
+	time, duration = 0, 0
+	title, credit, status = track.Title, track.Credit, "Loading"
+
+	if not play then
+		warn(`[Audio] {track.Title} skipped: set its AssetId to play it in a published game`)
+	end
+	if play and play(track) then
+		failures = 0
+		if not leaving then
+			direction = 1
 		end
-		if failures >= #Config.Tracks then
-			mode = "Nothing to play"
+	else
+		failures += 1
+		if failures >= #tracks then
+			status = "Nothing to play"
 			error("[Audio] No track could be played. Check AudioConfig.")
 		end
-		task.wait()
 	end
+	index = (index - 1 + direction) % #tracks + 1
+	task.wait()
 end

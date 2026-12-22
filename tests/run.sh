@@ -10,3 +10,4 @@ cp src/shared/Adpcm.luau tests/simtask.luau .cache/
 # "task" runs on a simulated clock in the test
 sed '0,/^local Adpcm/s//local task = require(".\/simtask")\nlocal Adpcm/' src/shared/StreamPlayer.luau > .cache/StreamPlayer.luau
 "${LUNE:-lune}" run tests/stream "$@"
+[ "$TRACK" != VibeAce ] || "${LUNE:-lune}" run tests/client

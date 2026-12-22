@@ -12,9 +12,23 @@ Plays music in Roblox at full quality with almost no script cost. It has two mod
 ## Quick start
 
 1. Open `RobloxAudioPlayer.rbxl` in Roblox Studio and press **Play**.
-2. The tracks play in order as PCM streams. Press **Next** to skip. The panel in the top right shows the mode, FPS and script time.
+2. The tracks play in order as PCM streams downloaded from this repository.
 
-While this repository is private, the GitHub download fails and the copy stored in `ServerStorage.EmbeddedAudio` plays instead. "Jerky Event Sequence" is too big for that copy, so it is skipped until the repository is public. To test it before that, build `jerky-test.project.json`, which stores only that track. Make the repository public to stream from GitHub.
+If the GitHub download fails, "Dust Settles On Your Name" and "Vibe Ace" play from the copy stored in `ServerStorage.EmbeddedAudio`. "Jerky Event Sequence" is too big for that copy, so it only comes from GitHub.
+
+## Controls
+
+| Control | What it does |
+|---|---|
+| Progress bar | Drag or tap to jump anywhere. The audio jumps when you let go |
+| -10s / +10s | Jump back or forward. Change the amount with `SkipSeconds` in `AudioConfig` |
+| Pause / Play | Pauses and resumes at the same spot |
+| Prev | Restarts the track, or goes to the previous one in the first 3 seconds |
+| Next | Next track |
+| Volume bar | Changes the volume while you drag |
+| Hide / Show | Collapses the panel to its title |
+
+On a controller, the buttons can be selected. The two bars need a mouse or touch. Each player controls their own playback.
 
 ## Playing your music in a published game
 
@@ -43,9 +57,10 @@ This needs ffmpeg, or `pip install imageio-ffmpeg`. It creates `music/MySong/` f
 | `ReplicatedStorage > AudioPlayer > AudioConfig` | ModuleScript | Track list and settings |
 | `ReplicatedStorage > AudioPlayer > StreamPlayer` | ModuleScript | Feeds the stream |
 | `ReplicatedStorage > AudioPlayer > Adpcm` | ModuleScript | Decoder |
+| `ReplicatedStorage > AudioPlayer > PlayerPanel` | ModuleScript | Progress bar, buttons and volume |
 | `ReplicatedStorage > AudioPlayer > GetChunk` | RemoteFunction | Client asks the server for data |
 | `ServerScriptService > AudioServer` | Script | Downloads from GitHub (Studio only) |
-| `StarterPlayer > StarterPlayerScripts > AudioClient` | LocalScript | Playback and panel |
+| `StarterPlayer > StarterPlayerScripts > AudioClient` | LocalScript | Playback and playlist |
 | `ServerStorage > EmbeddedAudio` | Folder | Offline copy of the stream |
 
 To copy it into another place, move these items and turn on **Allow HTTP Requests** in Game Settings > Security.
@@ -58,7 +73,7 @@ tests/run.sh                       # needs lune
 TRACK=DMCAKingPt3 tests/run.sh     # another track
 ```
 
-The test decodes a whole song at 60, 30 and 20 FPS against a simulated engine buffer, including one lost download, and fails if there is any gap. The simulated buffer size is an assumption, because Roblox does not document the real one.
+The test decodes a whole song at 60, 30 and 20 FPS against a simulated engine buffer, including one lost download, and fails if there is any gap. It also checks that seeking lands on the exact sample, and runs the client and panel against a fake Roblox API. The simulated buffer size is an assumption, because Roblox does not document the real one.
 
 ## Music credit
 

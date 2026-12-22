@@ -3,7 +3,8 @@
 --!optimize 2
 -- LOCATION: ReplicatedStorage > AudioPlayer > StreamPlayer (ModuleScript)
 -- Feeds an AudioStreamWriter from ADPCM chunks. Call step() once per frame.
--- All buffers are created once, so nothing is allocated while the music plays.
+-- Output buffers are created once. Downloaded chunks stay in memory until the track
+-- ends (about 48 KB per second of music), so seeking back is instant.
 
 local Adpcm = require("./Adpcm")
 
@@ -50,7 +51,9 @@ function StreamPlayer.new(writer: any, meta: Meta, fetch: (number) -> buffer?)
 		block = 0, -- next block to decode
 		cursor = blockFrames, -- next frame to read from the decoded block
 		filled = 0, -- frames already copied to output (kept while waiting for a chunk)
-		written = 0,
+		skip = 0, -- frames to drop from the next decoded block, set by seek()
+		written = 0, -- also the playback position
+		waiting = true, -- true while the next chunk is still downloading
 		underruns = 0,
 		finished = false,
 		failed = false,
@@ -92,11 +95,11 @@ function StreamPlayer._nextBlock(self: any): boolean
 	local inChunk = self.block % meta.blocksPerChunk
 	Adpcm.decodeBlock(chunk, inChunk * meta.blockBytes, meta.blockBytes, meta.channels, self.decoded)
 	if inChunk == 0 then
-		self.chunks[chunkIndex - 1] = nil
 		self:_request(chunkIndex)
 	end
 	self.block += 1
-	self.cursor = 0
+	self.cursor = self.skip
+	self.skip = 0
 	return true
 end
 
@@ -128,6 +131,25 @@ function StreamPlayer._fill(self: any): boolean
 	return true
 end
 
+function StreamPlayer.getTime(self: any): number
+	return math.min(self.written, self.meta.frames) / self.meta.sampleRate
+end
+
+function StreamPlayer.getDuration(self: any): number
+	return self.meta.frames / self.meta.sampleRate
+end
+
+function StreamPlayer.seek(self: any, seconds: number)
+	local frame = math.clamp(math.floor(seconds * self.meta.sampleRate), 0, self.meta.frames - 1)
+	self.block = frame // self.blockFrames
+	self.skip = frame % self.blockFrames
+	self.cursor = self.blockFrames -- forces a decode
+	self.filled = 0
+	self.written = frame
+	self.finished = false
+	self:_request(self.block // self.meta.blocksPerChunk)
+end
+
 function StreamPlayer.step(self: any)
 	if self.finished or self.failed then
 		return
@@ -141,7 +163,8 @@ function StreamPlayer.step(self: any)
 			self.finished = true
 			return
 		end
-		if not self:_fill() then
+		self.waiting = not self:_fill()
+		if self.waiting then
 			if self.written > 0 then
 				self.underruns += 1
 			end

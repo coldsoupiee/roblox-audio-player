@@ -38,7 +38,9 @@ local Tracks: { Track } = {
 return {
 	Tracks = Tracks,
 	Volume = 0.6,
-	ShowPanel = true, -- small panel with title, credit, FPS and buttons
+	ShowPanel = true, -- panel with progress bar, buttons and volume
+
+	SkipSeconds = 10, -- how far the back and forward buttons jump
 
 	-- The repository must be public for this URL to work.
 	-- If the download fails, the copy inside ServerStorage is used instead.

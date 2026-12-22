@@ -9,6 +9,7 @@
         "AudioConfig": { "$path": "src/shared/AudioConfig.luau" },
         "Adpcm": { "$path": "src/shared/Adpcm.luau" },
         "StreamPlayer": { "$path": "src/shared/StreamPlayer.luau" },
+        "PlayerPanel": { "$path": "src/shared/PlayerPanel.luau" },
         "GetChunk": { "$className": "RemoteFunction" }
       }
     },
