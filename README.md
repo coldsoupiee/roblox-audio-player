@@ -12,15 +12,15 @@ Plays music in Roblox at full quality with almost no script cost. It has two mod
 ## Quick start
 
 1. Open `RobloxAudioPlayer.rbxl` in Roblox Studio and press **Play**.
-2. "Dust Settles On Your Name (DMCA King Pt. 3)" starts as a PCM stream. Press **Next** for "Vibe Ace". The panel in the top right shows the mode, FPS and script time.
+2. The tracks play in order as PCM streams. Press **Next** to skip. The panel in the top right shows the mode, FPS and script time.
 
-While this repository is private, the GitHub download fails and the copy stored in `ServerStorage.EmbeddedAudio` plays instead. Make the repository public to stream from GitHub.
+While this repository is private, the GitHub download fails and the copy stored in `ServerStorage.EmbeddedAudio` plays instead. "Jerky Event Sequence" is too big for that copy, so it is skipped until the repository is public. To test it before that, build `jerky-test.project.json`, which stores only that track. Make the repository public to stream from GitHub.
 
 ## Playing your music in a published game
 
 1. Open the [Creator Hub](https://create.roblox.com/dashboard/creations?activeTab=Audio) and upload the files in `upload/`.
 2. Copy each asset ID.
-3. In `ReplicatedStorage > AudioPlayer > AudioConfig`, set `AssetId` on the matching track.
+3. In `ReplicatedStorage > AudioPlayer > AudioConfig`, set `AssetId` on the matching track. If the track has several files (`_1`, `_2`), list the IDs in order: `AssetId = { 111, 222 }`.
 4. If the game belongs to another account or group, give the game permission to use the audio.
 5. Publish.
 
@@ -34,7 +34,7 @@ Before publishing, you can delete `ServerStorage.EmbeddedAudio` (about 15 MB). I
 python tools/encode.py "song.mp3" MySong
 ```
 
-This needs ffmpeg, or `pip install imageio-ffmpeg`. It creates `music/MySong/` for the stream and `upload/MySong.ogg` for the Creator Hub. Push `music/`, then add the track to `AudioConfig` with `Stream = "MySong"`.
+This needs ffmpeg, or `pip install imageio-ffmpeg`. It creates `music/MySong/` for the stream and `upload/MySong.ogg` for the Creator Hub, split into parts if the song is longer than 7 minutes. Push `music/`, then add the track to `AudioConfig` with `Stream = "MySong"`.
 
 ## Where each script goes
 
@@ -63,6 +63,8 @@ The test decodes a whole song at 60, 30 and 20 FPS against a simulated engine bu
 ## Music credit
 
 "Dust Settles On Your Name (DMCA King Pt. 3)" by coldsoupiee, made with Suno.
+
+"Jerky Event Sequence": mix of AI-generated music.
 
 "Vibe Ace" by Kevin MacLeod ([incompetech.com](https://incompetech.com)), licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Converted to other audio formats. Keep the Kevin MacLeod credit visible in your game.
 

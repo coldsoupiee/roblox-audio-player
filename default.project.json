@@ -13,7 +13,11 @@
       }
     },
     "ServerScriptService": { "AudioServer": { "$path": "src/server/AudioServer.server.luau" } },
-    "ServerStorage": { "EmbeddedAudio": { "$path": "music" } },
+    "ServerStorage": { "EmbeddedAudio": {
+        "$className": "Folder",
+        "DMCAKingPt3": { "$path": "music/DMCAKingPt3" },
+        "VibeAce": { "$path": "music/VibeAce" }
+      } },
     "StarterPlayer": {
       "StarterPlayerScripts": { "AudioClient": { "$path": "src/client/AudioClient.client.luau" } }
     },

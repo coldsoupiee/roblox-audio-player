@@ -43,45 +43,69 @@ local audioMs = 0 -- script time spent on audio per frame
 local trackTitle, trackCredit = "", "" -- shown on the panel
 
 -- Both players return true if the track played, false if it could not start.
-local function playAsset(track: any): boolean
-	local player = Instance.new("AudioPlayer")
-	player.Asset = `rbxassetid://{track.AssetId}`
-	player.Parent = graph
-	wire(player, fader)
+local function assetIds(track: any): { number }
+	return if type(track.AssetId) == "table" then track.AssetId else { track.AssetId }
+end
 
-	local deadline = os.clock() + 15
-	while not player.IsReady and os.clock() < deadline and not skipRequested do
-		task.wait()
-	end
-	if not player.IsReady then
-		player:Destroy()
-		if skipRequested then
-			return true
+local function isUploaded(track: any): boolean
+	for _, id in assetIds(track) do
+		if id <= 0 then
+			return false
 		end
-		warn(`[Audio] Asset {track.AssetId} did not load. Check the ID and its permissions.`)
-		return false
 	end
-
-	mode = "Native asset"
-	local ended = false
-	player.Ended:Connect(function()
-		ended = true
-	end)
-	player:Play()
-	local playing = true
-	while not ended and not skipRequested do
-		if paused == playing then
-			playing = not paused
-			if playing then
-				player:Play()
-			else
-				player:Stop() -- keeps TimePosition
-			end
-		end
-		task.wait()
-	end
-	player:Destroy()
 	return true
+end
+
+local function playAsset(track: any): boolean
+	-- All parts load at the start, so there is no loading pause between them.
+	local parts: { AudioPlayer } = {}
+	for i, id in assetIds(track) do
+		local player = Instance.new("AudioPlayer")
+		player.Asset = `rbxassetid://{id}`
+		player.Parent = graph
+		wire(player, fader)
+		parts[i] = player
+	end
+
+	local ok = true
+	for i, player in parts do
+		local deadline = os.clock() + 15
+		while not player.IsReady and os.clock() < deadline and not skipRequested do
+			task.wait()
+		end
+		if skipRequested then
+			break
+		end
+		if not player.IsReady then
+			warn(`[Audio] Asset {assetIds(track)[i]} did not load. Check the ID and its permissions.`)
+			ok = false
+			break
+		end
+
+		mode = "Native asset"
+		local ended = false
+		player.Ended:Connect(function()
+			ended = true
+		end)
+		player:Play()
+		local playing = true
+		while not ended and not skipRequested do
+			if paused == playing then
+				playing = not paused
+				if playing then
+					player:Play()
+				else
+					player:Stop() -- keeps TimePosition
+				end
+			end
+			task.wait()
+		end
+	end
+
+	for _, player in parts do
+		player:Destroy()
+	end
+	return ok
 end
 
 local function playStream(track: any): boolean
@@ -241,7 +265,7 @@ end
 local failures = 0
 while true do
 	for _, track in Config.Tracks do
-		local play = if track.AssetId > 0
+		local play = if isUploaded(track)
 			then playAsset
 			elseif track.Stream and RunService:IsStudio() then playStream
 			else nil

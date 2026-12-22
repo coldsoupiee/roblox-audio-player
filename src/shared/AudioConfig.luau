@@ -5,11 +5,17 @@
 export type Track = {
 	Title: string,
 	Credit: string,
-	AssetId: number, -- Roblox audio asset ID. 0 = not uploaded yet.
+	AssetId: number | { number }, -- Roblox audio asset ID, or a list of parts in order. 0 = not uploaded yet.
 	Stream: string?, -- folder name inside music/ on GitHub. Only used in Studio.
 }
 
 local Tracks: { Track } = {
+	{
+		Title = "Jerky Event Sequence",
+		Credit = "AI-generated music mix",
+		AssetId = { 0, 0 }, -- IDs of "upload/JerkyEventSequence_1.ogg" and "_2.ogg", in this order
+		Stream = "JerkyEventSequence",
+	},
 	{
 		Title = "Dust Settles On Your Name (DMCA King Pt. 3)",
 		Credit = "coldsoupiee, made with Suno",
