@@ -11,6 +11,12 @@ export type Track = {
 
 local Tracks: { Track } = {
 	{
+		Title = "Dust Settles On Your Name (DMCA King Pt. 3)",
+		Credit = "coldsoupiee, made with Suno",
+		AssetId = 0, -- upload "upload/DMCAKingPt3.ogg" on the Creator Hub and paste the ID here
+		Stream = "DMCAKingPt3",
+	},
+	{
 		Title = "Vibe Ace",
 		Credit = "Kevin MacLeod (incompetech.com), CC BY 4.0",
 		AssetId = 0, -- upload "upload/VibeAce.ogg" on the Creator Hub and paste the ID here

@@ -1,0 +1,8 @@
+{
+  "sampleRate": 48000,
+  "channels": 2,
+  "blockBytes": 2048,
+  "blocksPerChunk": 70,
+  "chunks": 58,
+  "frames": 8273280
+}

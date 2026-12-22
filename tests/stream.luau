@@ -10,7 +10,7 @@ local StreamPlayer = require("../.cache/StreamPlayer")
 local RING = 4096
 local LATENCY = 0.4 -- seconds per simulated download
 
-local meta = serde.decode("json", fs.readFile("music/VibeAce/meta.json"))
+local meta = serde.decode("json", fs.readFile("music/" .. process.env.TRACK .. "/meta.json"))
 local chunks = {}
 for i = 0, meta.chunks - 1 do
 	chunks[i] = buffer.fromstring(fs.readFile(string.format(".cache/%03d.bin", i)))
